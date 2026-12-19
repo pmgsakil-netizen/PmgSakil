@@ -1,0 +1,54 @@
+name: Build Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create android project
+        run: |
+          cp pubspec.yaml /tmp/pubspec.yaml
+          cp lib/main.dart /tmp/main.dart
+          flutter create . --platforms=android --project-name pmgsakil --org com.pmgsakil
+          cp /tmp/pubspec.yaml pubspec.yaml
+          cp /tmp/main.dart lib/main.dart
+
+      - name: Patch android settings
+        run: |
+          F=android/app/src/main/AndroidManifest.xml
+          sed -i 's/<application/<application android:extractNativeLibs="true"/' $F
+          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' $F
+          sed -i 's/flutter.minSdkVersion/23/' android/app/build.gradle*
+          if [ -f android/app/build.gradle.kts ]; then
+            printf '\nandroid {\n    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n}\n' >> android/app/build.gradle.kts
+          else
+            printf '\nandroid {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n}\n' >> android/app/build.gradle
+          fi
+
+      - run: flutter pub get
+
+      - run: flutter build apk --release --split-per-abi --target-platform android-arm64
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          files: build/app/outputs/flutter-apk/*.apk
